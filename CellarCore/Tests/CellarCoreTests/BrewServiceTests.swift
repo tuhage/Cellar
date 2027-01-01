@@ -111,6 +111,30 @@ struct BrewServiceTests {
         #expect(results.contains("http-server"))
     }
 
+    /// `brew search` exits with an error when nothing matches.
+    @Test("brewService_search_returnsNothingWhenNothingMatches")
+    func brewService_search_returnsNothingWhenNothingMatches() async throws {
+        let noMatch = BrewService(process: MockBrewProcess(stubbedOutput: ProcessOutput(
+            stdout: "", stderr: "Error: No formulae or casks found for \"iterm2\".\n", exitCode: 1
+        )))
+        let offline = BrewService(process: MockBrewProcess(stubbedOutput: ProcessOutput(
+            stdout: "", stderr: "Error: Failed to download\n", exitCode: 1
+        )))
+
+        #expect(try await noMatch.searchFormulae("iterm2").isEmpty)
+        #expect(try await noMatch.searchCasks("iterm2").isEmpty)
+        await #expect(throws: BrewError.self) { _ = try await offline.searchFormulae("iterm2") }
+    }
+
+    @Test("brewService_search_passesTheQueryAsText")
+    func brewService_search_passesTheQueryAsText() async throws {
+        let process = RecordingBrewProcess()
+
+        _ = try await BrewService(process: process).searchFormulae("-h")
+
+        #expect(process.ranArguments == [["search", "--formula", "--", "-h"]])
+    }
+
     @Test("brewService_nonZeroExitCode_throwsProcessFailure")
     func brewService_nonZeroExitCode_throwsProcessFailure() async throws {
         let mock = MockBrewProcess(stubbedOutput: ProcessOutput(

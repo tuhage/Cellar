@@ -106,6 +106,10 @@ public struct Brewfile: Identifiable, Codable, Hashable, Sendable {
     }
 
     public var url: URL { URL(fileURLWithPath: path) }
+    /// The file itself when `path` is a link, such as one into a dotfiles
+    /// repository. Writing, copying or dating the link instead would replace
+    /// it or miss edits.
+    private var fileURL: URL { url.resolvingSymlinksInPath() }
     public var folderURL: URL { url.deletingLastPathComponent() }
     public var folderExists: Bool { FileManager.default.fileExists(atPath: folderURL.path) }
     public var exists: Bool { FileManager.default.fileExists(atPath: path) }
@@ -117,7 +121,7 @@ public struct Brewfile: Identifiable, Codable, Hashable, Sendable {
     public var backupURL: URL { URL(fileURLWithPath: path + ".bak") }
 
     public var modificationDate: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
     }
 
     /// Whether exporting would replace something Cellar didn't write: the
@@ -135,7 +139,7 @@ public struct Brewfile: Identifiable, Codable, Hashable, Sendable {
     }
 
     public func write(_ text: String) throws {
-        try text.write(to: url, atomically: true, encoding: .utf8)
+        try text.write(to: fileURL, atomically: true, encoding: .utf8)
     }
 
     /// Creates the file with a header comment. An existing file is never
@@ -154,24 +158,23 @@ public struct Brewfile: Identifiable, Codable, Hashable, Sendable {
         if fileManager.fileExists(atPath: backupURL.path) {
             try fileManager.removeItem(at: backupURL)
         }
-        try fileManager.copyItem(at: url, to: backupURL)
+        try fileManager.copyItem(at: fileURL, to: backupURL)
     }
 
     public func moveToTrash() throws {
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 
-    /// Adds `brew` lines for packages the file doesn't list yet, creating
-    /// the file if needed. Returns the packages that were added.
+    /// Adds lines for entries the file doesn't list yet, creating the file
+    /// if needed. Returns the entries that were added.
     @discardableResult
-    public func addFormulae(_ names: [String]) throws -> [String] {
+    public func add(_ entries: [BrewfileContent.Entry]) throws -> [BrewfileContent.Entry] {
         try createIfMissing()
         let text = try read()
         let content = BrewfileContent.parse(from: text)
-        let added = names.filter { !content.contains(keyword: "brew", name: $0) }
+        let added = entries.filter { !content.contains(keyword: $0.keyword, name: $0.name) }
         guard !added.isEmpty else { return [] }
-        let lines = added.map { BrewfileContent.Entry(keyword: "brew", name: $0).rawLine }
-        try write(BrewfileContent.appending(lines, to: text))
+        try write(BrewfileContent.appending(added.map(\.rawLine), to: text))
         return added
     }
 

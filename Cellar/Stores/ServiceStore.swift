@@ -27,6 +27,7 @@ final class ServiceStore: LoadableStore {
     var isLoading = false
     var errorMessage: String?
     var lastUpdated: Date?
+    @ObservationIgnored var loadGeneration = 0
     var selectedServiceId: String?
 
     // MARK: Dependencies
@@ -164,8 +165,10 @@ final class ServiceStore: LoadableStore {
         }
     }
 
-    /// Stops the service; with `keepRegistered` it still starts at next login.
-    func stop(_ service: BrewServiceItem, keepRegistered: Bool = false) async {
+    /// Stops the service; with `keepRegistered` it still starts at next
+    /// login. Returns whether it stopped.
+    @discardableResult
+    func stop(_ service: BrewServiceItem, keepRegistered: Bool = false) async -> Bool {
         await perform(.serviceStop(name: service.name)) {
             try await service.stop(keepRegistered: keepRegistered)
         }
@@ -225,7 +228,8 @@ final class ServiceStore: LoadableStore {
 
     /// Runs a service action as an activity, then reloads the list; see
     /// `ActivityStore.perform(_:retry:reloading:_:)`.
-    private func perform(_ kind: BrewOperation.Kind, _ action: @escaping @MainActor () async throws -> Void) async {
+    @discardableResult
+    private func perform(_ kind: BrewOperation.Kind, _ action: @escaping @MainActor () async throws -> Void) async -> Bool {
         await activityStore.perform(kind, reloading: { await self.load(forceRefresh: true) }) { _ in
             try await action()
         }

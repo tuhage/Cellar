@@ -10,6 +10,7 @@ enum CleanupCommand {
         for try await line in service.cleanup() {
             print(line)
         }
+        try Task.checkCancellation()
 
         print("")
         TerminalOutput.printSuccess("Cleanup complete")

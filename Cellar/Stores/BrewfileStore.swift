@@ -55,6 +55,8 @@ final class BrewfileStore {
     private(set) var isCheckingStatus = false
     private(set) var lastChecked: Date?
     var errorMessage: String?
+    /// A Brewfile a link asked for, until the user agrees to add it.
+    var linkedPath: String?
     private var isLibraryLoaded = false
     /// Bumped by every status check and selection change, so a slow check
     /// can't overwrite a newer result.
@@ -149,11 +151,7 @@ final class BrewfileStore {
     func select(_ id: UUID?) {
         guard id != selectedID else { return }
         selectedID = id
-        statusGeneration += 1
-        isCheckingStatus = false
-        check = nil
-        cleanupPlan = nil
-        lastChecked = nil
+        clearStatus()
         reloadContent()
     }
 
@@ -190,14 +188,20 @@ final class BrewfileStore {
         return !fileURLs.isEmpty
     }
 
-    /// Shows the Brewfile at `path` — from Finder's "Open in Cellar" —
-    /// adding its folder as a project when it isn't listed yet. Links never
-    /// create files, so a missing Brewfile is ignored.
+    /// Shows the Brewfile at `path`, from a `cellar://` link such as
+    /// Finder's "Open in Cellar". One that isn't listed yet waits in
+    /// `linkedPath` for the user's consent: any web page can open a link, and
+    /// brew runs a Brewfile's code to check it. Links never create files, so
+    /// a missing Brewfile is ignored.
     func open(path: String) {
         loadLibraryIfNeeded()
         let path = Brewfile.path(forFileOrFolder: URL(fileURLWithPath: path))
         guard FileManager.default.fileExists(atPath: path) else { return }
-        addDropped([URL(fileURLWithPath: path)])
+        if let listed = brewfiles.first(where: { $0.path == path }) {
+            select(listed.id)
+        } else {
+            linkedPath = path
+        }
     }
 
     /// Removes the Brewfile from the list; the file stays where it is.
@@ -246,7 +250,7 @@ final class BrewfileStore {
     private func writePendingPackages() {
         for brewfile in brewfiles where !brewfile.pendingPackages.isEmpty && brewfile.folderExists {
             attempt("Packages couldn’t be added to \(brewfile.displayPath)") {
-                try brewfile.addFormulae(brewfile.pendingPackages)
+                try brewfile.add(brewfile.pendingPackages.map(formulaEntry))
                 update(brewfile) { $0.pendingPackages = [] }
             }
         }
@@ -255,37 +259,64 @@ final class BrewfileStore {
     // MARK: - File
 
     /// Re-reads the selected Brewfile, such as after it was edited elsewhere.
-    func reloadContent() {
+    /// Returns whether its text could be read; the text of a file that can't
+    /// is never the one shown before.
+    @discardableResult
+    func reloadContent() -> Bool {
+        text = ""
+        content = .empty
         guard let brewfile = selected, brewfile.exists else {
-            text = ""
-            content = .empty
-            return
+            clearStatus()
+            return false
         }
-        attempt("\(brewfile.displayPath) couldn’t be read") {
+        return attempt("\(brewfile.displayPath) couldn’t be read") {
             text = try brewfile.read()
             content = BrewfileContent.parse(from: text)
         }
     }
 
-    func save(_ newText: String, to brewfile: Brewfile) async {
-        attempt("\(brewfile.displayPath) couldn’t be saved") {
+    /// Selects `brewfile` and returns its current text, or `nil` — reported
+    /// as `errorMessage` — when it can't be read and so mustn't be edited.
+    func textForEditing(_ brewfile: Brewfile) -> String? {
+        select(brewfile.id)
+        return reloadContent() ? text : nil
+    }
+
+    /// Returns whether the file was written; the editor keeps the text if not.
+    func save(_ newText: String, to brewfile: Brewfile) -> Bool {
+        let isSaved = attempt("\(brewfile.displayPath) couldn’t be saved") {
             try brewfile.write(newText)
         }
-        await reloadAndCheck()
+        if isSaved {
+            Task { await reloadAndCheck() }
+        }
+        return isSaved
     }
 
     func createEmpty(_ brewfile: Brewfile) {
         attempt("\(brewfile.displayPath) couldn’t be created") {
             try brewfile.createIfMissing()
         }
-        reloadContent()
+        Task { await reloadAndCheck() }
     }
 
     func addPackages(_ names: [String], to brewfile: Brewfile) async {
         attempt("Packages couldn’t be added to \(brewfile.displayPath)") {
-            try brewfile.addFormulae(names)
+            try brewfile.add(names.map(formulaEntry))
         }
         await reloadAndCheck()
+    }
+
+    private func formulaEntry(named name: String) -> BrewfileContent.Entry {
+        installedEntry(for: BrewfileContent.Entry(keyword: "brew", name: name))
+    }
+
+    /// `entry` as `brew bundle dump` would write it for the installed
+    /// package: with its tap, and trusted if brew trusts it.
+    private func installedEntry(for entry: BrewfileContent.Entry) -> BrewfileContent.Entry {
+        if let formula = packages.formulae.first(where: { entry.matches($0) }) { return .init(formula) }
+        if let cask = packages.casks.first(where: { entry.matches($0) }) { return .init(cask) }
+        return entry
     }
 
     func removeEntry(_ entry: BrewfileContent.Entry, from brewfile: Brewfile) async {
@@ -304,16 +335,30 @@ final class BrewfileStore {
         reloadContent()
     }
 
-    /// Runs file work and reports a failure as `errorMessage`.
-    private func attempt(_ failureMessage: String, _ work: () throws -> Void) {
+    /// Runs file work, reports a failure as `errorMessage` and returns
+    /// whether it succeeded.
+    @discardableResult
+    private func attempt(_ failureMessage: String, _ work: () throws -> Void) -> Bool {
         do {
             try work()
+            return true
         } catch {
             errorMessage = "\(failureMessage). \(error.localizedDescription)"
+            return false
         }
     }
 
     // MARK: - Status
+
+    /// Forgets the last check, whose result belongs to another file, and
+    /// drops the one still running.
+    private func clearStatus() {
+        statusGeneration += 1
+        isCheckingStatus = false
+        check = nil
+        cleanupPlan = nil
+        lastChecked = nil
+    }
 
     /// Re-reads the file, then asks brew what's missing and — for a Mac
     /// setup — what cleanup would remove.
@@ -385,7 +430,7 @@ final class BrewfileStore {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             let copy = Brewfile(kind: .mac, name: brewfile.name, path: Brewfile.path(inFolder: folder))
-            try copy.write(BrewfileCleanupPlan.brewfileText(brewfile.read(), keeping: kept))
+            try copy.write(BrewfileCleanupPlan.brewfileText(brewfile.read(), keeping: kept.map(self.installedEntry)))
             activity.log("Keeping \(kept.map(\.name).formatted(.list(type: .and)))")
             try await activity.stream(self.brew.bundleCleanup(at: copy.path))
         }

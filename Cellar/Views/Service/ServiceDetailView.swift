@@ -13,6 +13,8 @@ struct ServiceDetailView: View {
     @State private var info: ServiceInfo?
     @State private var ports: [ListeningPort] = []
 
+    private static let portLookupDelays: [Duration] = [.zero, .seconds(2), .seconds(5)]
+
     private var runningOperation: BrewOperation? {
         activityStore.runningOperation(for: .package(service.name))
     }
@@ -52,7 +54,13 @@ struct ServiceDetailView: View {
                 ports = []
                 return
             }
-            ports = await ListeningPort.ports(ofProcess: pid)
+            // A service that just started opens its port a little later.
+            for delay in Self.portLookupDelays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                ports = await ListeningPort.ports(ofProcess: pid)
+                if !ports.isEmpty { return }
+            }
         }
     }
 

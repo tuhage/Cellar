@@ -160,7 +160,7 @@ struct UpgradeAllSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
-                .disabled(selected.isEmpty || store.isCheckingForUpdates || store.isUpgradingAll)
+                .disabled(selected.isEmpty || store.activityStore.isActive(.homebrew))
             }
         }
     }

@@ -58,10 +58,6 @@ struct PackageListPage: View {
                 guard !Task.isCancelled else { return }
                 await store.searchHomebrew(kind)
             }
-            .onAppear {
-                // Arriving from elsewhere with a package selected shows it.
-                if list.singleSelection != nil { showsInspector = true }
-            }
     }
 
     @ViewBuilder

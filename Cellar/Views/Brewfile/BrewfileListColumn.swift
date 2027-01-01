@@ -43,6 +43,8 @@ struct BrewfileListColumn: View {
                     Text("Drop a project folder here, or click Add Project Folder.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         .selectionDisabled()
                 }
             }
@@ -54,7 +56,7 @@ struct BrewfileListColumn: View {
         BrewfileRow(brewfile: brewfile, store: store)
             .tag(brewfile.id)
             .contextMenu {
-                BrewfileMenuItems(brewfile: brewfile, sheet: $sheet, confirmation: $confirmation)
+                BrewfileMenuItems(brewfile: brewfile, store: store, sheet: $sheet, confirmation: $confirmation)
             }
     }
 
@@ -128,16 +130,17 @@ private struct BrewfileRow: View {
 /// detail's More menu.
 struct BrewfileMenuItems: View {
     let brewfile: Brewfile
+    /// Passed in rather than read from the environment: see `PackageStatusView`.
+    let store: BrewfileStore
     @Binding var sheet: BrewfileSheet?
     @Binding var confirmation: BrewfileConfirmation?
-
-    @Environment(BrewfileStore.self) private var store
 
     var body: some View {
         if brewfile.exists {
             Button("Edit Brewfile\u{2026}", systemImage: "pencil") {
-                store.select(brewfile.id)
-                sheet = .edit(brewfile, text: store.text)
+                if let text = store.textForEditing(brewfile) {
+                    sheet = .edit(brewfile, text: text)
+                }
             }
             Button("Open in External Editor", systemImage: "arrow.up.forward.app") {
                 brewfile.openInExternalEditor()
@@ -150,6 +153,8 @@ struct BrewfileMenuItems: View {
         if brewfile.kind == .project {
             Divider()
             Button("Add Packages\u{2026}", systemImage: "plus.square") {
+                // The picker leaves out what the selected Brewfile lists.
+                store.select(brewfile.id)
                 sheet = .addPackages(brewfile)
             }
             .disabled(!brewfile.folderExists)

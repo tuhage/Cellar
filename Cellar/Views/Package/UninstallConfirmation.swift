@@ -10,8 +10,9 @@ struct UninstallRequest: Identifiable {
 }
 
 extension View {
-    /// Confirms an uninstall and previews what goes with it: formulae that
-    /// still need the package and, when removing app data, the files deleted.
+    /// Confirms an uninstall and previews what goes with it: services that
+    /// stop, formulae that still need the package and, when removing app
+    /// data, the files deleted.
     func uninstallConfirmation(_ request: Binding<UninstallRequest?>) -> some View {
         modifier(UninstallConfirmation(request: request))
     }
@@ -21,6 +22,7 @@ private struct UninstallConfirmation: ViewModifier {
     @Binding var request: UninstallRequest?
 
     @Environment(PackageStore.self) private var store
+    @Environment(ServiceStore.self) private var serviceStore
     @AppStorage(SettingsKey.confirmsBeforeUninstall) private var confirmsBeforeUninstall = true
 
     /// How many app data paths the message lists before summarizing.
@@ -56,8 +58,15 @@ private struct UninstallConfirmation: ViewModifier {
         confirmsBeforeUninstall || request.removesAppData || !dependents(of: request).isEmpty
     }
 
+    /// brew leaves a formula's service loaded, and without the formula it
+    /// can't be stopped anymore — so services stop first, and nothing is
+    /// uninstalled if one doesn't.
     private func perform(_ request: UninstallRequest) {
+        let services = loadedServices(of: request)
         Task {
+            for service in services {
+                guard await serviceStore.stop(service) else { return }
+            }
             await store.uninstall(
                 request.packages,
                 ignoringDependents: !dependents(of: request).isEmpty,
@@ -77,6 +86,11 @@ private struct UninstallConfirmation: ViewModifier {
 
     private func message(for request: UninstallRequest) -> String {
         var paragraphs = [removalSummary(request)]
+        let services = loadedServices(of: request)
+        if !services.isEmpty {
+            let names = services.map(\.name).formatted(.list(type: .and))
+            paragraphs.append("Stops \(services.count == 1 ? "its service" : "the services") \(names) first.")
+        }
         let dependents = dependents(of: request)
         if !dependents.isEmpty {
             let names = dependents.map(\.name).formatted(.list(type: .and))
@@ -109,6 +123,12 @@ private struct UninstallConfirmation: ViewModifier {
             lines.append("and \(paths.count - Self.listedPathLimit) more")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The formulae's services that run, or that launchd would start again.
+    private func loadedServices(of request: UninstallRequest) -> [BrewServiceItem] {
+        let formulae = Set(request.packages.filter { $0.kind == .formula }.map(\.identifier))
+        return serviceStore.services.filter { $0.isRegistered && formulae.contains($0.name) }
     }
 
     /// Installed formulae that need a package being removed and aren't

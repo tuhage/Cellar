@@ -95,10 +95,11 @@ struct AddBrewfileSheet: View {
 
     private func choose(_ url: URL) {
         let brewfilePath = Brewfile.path(forFileOrFolder: url)
-        path = brewfilePath
-        if trimmedName.isEmpty {
+        // A name the user typed stays; a suggested one follows the location.
+        if trimmedName.isEmpty || trimmedName == path.map(Brewfile.suggestedName(forPath:)) {
             name = Brewfile.suggestedName(forPath: brewfilePath)
         }
+        path = brewfilePath
     }
 }
 

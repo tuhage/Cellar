@@ -25,13 +25,20 @@ public nonisolated final class BrewService: Sendable {
     // MARK: - Search
 
     public func searchFormulae(_ query: String) async throws -> [String] {
-        let output = try await runChecked(["search", "--formula", query])
-        return parseLines(output.stdout)
+        try await search(query, flag: "--formula")
     }
 
     public func searchCasks(_ query: String) async throws -> [String] {
-        let output = try await runChecked(["search", "--cask", query])
-        return parseLines(output.stdout)
+        try await search(query, flag: "--cask")
+    }
+
+    /// brew exits with an error when nothing matches; that is an empty
+    /// result, not a failure. `--` keeps a query like "-h" from being read
+    /// as an option.
+    private func search(_ query: String, flag: String) async throws -> [String] {
+        let output = try await process.run(["search", flag, "--", query])
+        if output.exitCode != 0, output.stderr.contains("No formulae or casks found") { return [] }
+        return parseLines(try Self.checked(output).stdout)
     }
 
     // MARK: - Install / Upgrade

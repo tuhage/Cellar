@@ -36,6 +36,7 @@ struct PageInspector<Inspector: View>: ViewModifier {
                         Label(isShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
                     }
                     .help(isShown ? "Hide Inspector" : "Show Inspector")
+                    .disabled(!hasContent)
                 }
             }
     }

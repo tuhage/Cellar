@@ -103,6 +103,7 @@ cellar cleanup                # Remove old versions and downloads
 | Shortcut | Action |
 |---|---|
 | ⌘K | Quick Open |
+| ⌘F | Search This Page |
 | ⇧⌘A | Show Activity |
 | ⌘R | Reload |
 | ⌥⌘R | Check for Package Updates |

@@ -48,8 +48,14 @@ struct BrewfileCleanupSheet: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isCheckingStatus && store.cleanupPlan == nil {
-            LoadingView(message: "Checking what isn’t in the Brewfile\u{2026}")
+        if store.cleanupPlan == nil {
+            if let error = store.errorMessage, !store.isCheckingStatus {
+                ErrorView(message: error) {
+                    Task { await store.refreshStatus() }
+                }
+            } else {
+                LoadingView(message: "Checking what isn’t in the Brewfile\u{2026}")
+            }
         } else if items.isEmpty {
             EmptyStateView(
                 title: "Nothing to Clean Up",

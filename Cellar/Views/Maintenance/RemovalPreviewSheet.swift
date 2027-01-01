@@ -19,6 +19,7 @@ struct RemovalPreviewSheet<Options: View>: View {
     let confirm: () -> Void
     @ViewBuilder var options: Options
 
+    @Environment(ActivityStore.self) private var activityStore
     @Environment(\.dismiss) private var dismiss
     @State private var plan: CleanupPlan?
     @State private var planError: String?
@@ -116,6 +117,12 @@ struct RemovalPreviewSheet<Options: View>: View {
                 .foregroundStyle(.secondary)
             }
 
+            if let blockingOperation {
+                Label("\(blockingOperation.title) — wait for it to finish first.", systemImage: "hourglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) {
@@ -133,8 +140,13 @@ struct RemovalPreviewSheet<Options: View>: View {
         }
     }
 
+    /// A Homebrew-wide operation running now, which the removal can't join.
+    private var blockingOperation: BrewOperation? {
+        activityStore.runningOperation(for: .homebrew)
+    }
+
     private var canConfirm: Bool {
-        guard let plan else { return false }
+        guard let plan, blockingOperation == nil else { return false }
         return !plan.isEmpty || confirmsWhenEmpty
     }
 
@@ -209,4 +221,5 @@ private struct ItemRow: View {
     ) {
         EmptyView()
     }
+    .environment(AppStores())
 }

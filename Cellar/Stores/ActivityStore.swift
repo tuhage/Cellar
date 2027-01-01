@@ -84,7 +84,8 @@ final class ActivityStore {
     /// Every store's action helper follows this rule: after a success the
     /// reload runs inside the operation, so its target stays busy until the
     /// lists are current; after a failure or cancellation it runs too,
-    /// since brew may have changed something before it stopped.
+    /// since brew may have changed something before it stopped. Retrying
+    /// with `.rerun` reloads the same way.
     @discardableResult
     func perform(
         _ kind: BrewOperation.Kind,
@@ -92,8 +93,13 @@ final class ActivityStore {
         reloading reload: @escaping @MainActor () async -> Void,
         _ body: @escaping @MainActor (ActivityContext) async throws -> Void
     ) async -> Bool {
+        let retry: Retry = switch retry {
+        case .rerun: .custom { [weak self] _ in await self?.perform(kind, reloading: reload, body) }
+        case .custom, .none: retry
+        }
         let succeeded = await perform(kind, retry: retry) { activity in
             try await body(activity)
+            activity.endCancellation()
             await reload()
         } != nil
         if !succeeded {
@@ -199,6 +205,10 @@ final class ActivityStore {
         }
     }
 
+    fileprivate func endCancellation(_ id: UUID) {
+        cancellationHandlers[id] = nil
+    }
+
     fileprivate func setStepStatus(_ id: UUID, step stepID: String, _ status: BrewOperation.StepStatus) {
         guard let index = index(of: id),
               let stepIndex = operations[index].steps.firstIndex(where: { $0.id == stepID })
@@ -258,10 +268,27 @@ final class ActivityStore {
         if !operations[index].isFailed {
             retryHandlers[id] = nil
         }
+        let operation = operations[index]
+        if status == .succeeded {
+            removeFailures(resolvedBy: operation)
+        }
         logService.end(id, status: status)
         updateSleepPrevention()
         onChange?()
-        onFinish?(operations[index])
+        onFinish?(operation)
+    }
+
+    /// Once the same thing worked, such as through Retry, its earlier
+    /// failures need no attention anymore. A batch is resolved by another
+    /// one that upgraded every package it couldn't.
+    private func removeFailures(resolvedBy operation: BrewOperation) {
+        let succeeded = Set(operation.steps.filter { $0.status == .succeeded }.map(\.id))
+        for failed in operations where failed.isFailed {
+            let isResolved = failed.isBatch
+                ? !failed.failedSteps.isEmpty && failed.failedSteps.allSatisfy { succeeded.contains($0.id) }
+                : failed.kind == operation.kind
+            if isResolved { remove(failed.id) }
+        }
     }
 
     private func retryHandler<T: Sendable>(
@@ -349,6 +376,12 @@ struct ActivityContext {
         for line in output.split(whereSeparator: \.isNewline) {
             log(String(line))
         }
+    }
+
+    /// Call when brew is done and only Cellar's lists are left to reload:
+    /// stopping then would report finished work as cancelled.
+    func endCancellation() {
+        store.endCancellation(id)
     }
 
     func setStep(_ stepID: String, _ status: BrewOperation.StepStatus) {

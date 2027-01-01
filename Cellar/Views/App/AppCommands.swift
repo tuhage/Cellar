@@ -16,6 +16,13 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) { }
 
+        CommandGroup(after: .textEditing) {
+            // `.searchable` adds no menu item or shortcut of its own.
+            Button("Search This Page") { NSApplication.shared.beginSearch() }
+                .shortcut(.search)
+                .disabled(window == nil)
+        }
+
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") {
                 openWindow(id: SceneID.keyboardShortcuts)

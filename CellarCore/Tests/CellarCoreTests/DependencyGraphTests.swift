@@ -26,6 +26,15 @@ struct DependencyGraphTests {
         #expect(graph.node(named: "freetype")?.dependencies == ["libpng"])
     }
 
+    /// brew names a tap's package "user/tap/foo" on its own line but may
+    /// name it "foo" as a dependency; both are the same installed package.
+    @Test
+    func dependencyGraph_parse_shortensTapQualifiedNames() {
+        let dependencies = DependencyGraph.parse("user/tap/app: user/tap/lib wget\nuser/tap/lib:")
+
+        #expect(dependencies == ["app": ["lib", "wget"], "lib": []])
+    }
+
     @Test
     func dependencyGraph_init_keepsOnlyDirectDependencies() throws {
         let graph = try makeGraph()

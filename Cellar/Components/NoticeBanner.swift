@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A tinted strip across the top of a page for status that needs the
 /// user's attention — failures, pending restarts, running operations.
-/// Stack several in `.safeAreaInset(edge: .top)`; each draws its own divider.
+/// Put several in one `VStack` inside `.safeAreaInset(edge: .top)` — siblings
+/// there are drawn on top of each other. Each draws its own divider.
 struct NoticeBanner<Content: View, Actions: View>: View {
     let tint: Color
     let systemImage: String

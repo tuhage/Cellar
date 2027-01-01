@@ -16,7 +16,7 @@ final class AppStores {
     let serviceMetrics = ServiceMetricsStore()
     let updates = UpdateStore(startingUpdater: !ProcessInfo.processInfo.isRunningForPreviews)
 
-    private var isStarted = false
+    private var backgroundWork: Task<Void, Never>?
 
     /// Default seconds between service refreshes while Cellar is active.
     static let defaultServiceRefreshInterval: Double = 15
@@ -36,13 +36,20 @@ final class AppStores {
         maintenance.loadReports()
         Self.removeObsoleteCaches()
 
-        activity.onFinish = { [notices, services, updates] operation in
+        activity.onFinish = { [notices, packages, services, updates] operation in
             notices.announce(operation)
             // Any upgrade, Brewfile install or reinstall may have replaced Cellar itself.
             updates.checkInstalledCopy()
-            // Removing a formula removes its service, wherever it was uninstalled.
-            if case .uninstall(_, isCask: false) = operation.kind, operation.status == .succeeded {
+            guard operation.status == .succeeded else { return }
+            switch operation.kind {
+            case .uninstall(_, isCask: false):
+                // Removing a formula removes its service, wherever it was uninstalled.
                 Task { await services.load(forceRefresh: true) }
+            case .cleanup where operation.isBackground:
+                // A scheduled cleanup also uninstalls unused dependencies.
+                Task { await packages.load(forceRefresh: true) }
+            default:
+                break
             }
         }
         activity.onChange = { [activity] in
@@ -60,17 +67,16 @@ final class AppStores {
 
     /// Loads the package, service and tap lists, then keeps services fresh,
     /// checks for package updates daily and runs scheduled maintenance until
-    /// cancelled. Calling it again while it runs does nothing; call it after
-    /// onboarding installs Homebrew.
-    func start() async {
-        guard !isStarted, BrewProcess.isInstalled else { return }
-        isStarted = true
-        defer { isStarted = false }
-
-        await refreshAll(forceRefresh: false)
-        async let servicePolling: Void = pollServices()
-        async let scheduledWork: Void = runScheduledWork()
-        _ = await (servicePolling, scheduledWork)
+    /// Cellar quits — also while no window is open. Calling it again does
+    /// nothing; call it after onboarding installs Homebrew.
+    func start() {
+        guard backgroundWork == nil, BrewProcess.isInstalled else { return }
+        backgroundWork = Task {
+            await refreshAll(forceRefresh: false)
+            async let servicePolling: Void = pollServices()
+            async let scheduledWork: Void = runScheduledWork()
+            _ = await (servicePolling, scheduledWork)
+        }
     }
 
     /// Reloads every list Cellar shows outside a single page.
@@ -120,6 +126,6 @@ extension View {
             .environment(stores.serviceMetrics)
             .environment(stores.updates)
             .environment(\.refreshAll, AsyncAction { await stores.refreshAll() })
-            .environment(\.startBackgroundWork, AsyncAction { await stores.start() })
+            .environment(\.startBackgroundWork, AsyncAction { stores.start() })
     }
 }

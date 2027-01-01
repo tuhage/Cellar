@@ -17,6 +17,7 @@ struct BrewfileDetailView: View {
             BrewfileHeader(brewfile: brewfile, sheet: $sheet, confirmation: $confirmation)
             Divider()
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

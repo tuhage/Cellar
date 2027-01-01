@@ -62,6 +62,9 @@ public struct BrewServiceItem: Identifiable, Codable, Hashable, Sendable {
     public var id: String { name }
 
     public var isRunning: Bool { status == .started }
+    /// Whether launchd knows the service: it runs, waits for its next run,
+    /// or starts at the next login or boot.
+    public var isRegistered: Bool { status != .none || user != nil }
     public var isError: Bool { status == .error }
 
     /// Whether this service is registered under `root` (a system LaunchDaemon).
@@ -83,11 +86,18 @@ public struct BrewServiceItem: Identifiable, Codable, Hashable, Sendable {
     /// Whether launchd relaunches the process when it exits, read from the
     /// service's plist — a force-quit service then comes straight back.
     public var keepsAlive: Bool {
-        guard let file, let plist = NSDictionary(contentsOfFile: file),
+        guard let plistPath, let plist = NSDictionary(contentsOfFile: plistPath),
               let keepAlive = plist["KeepAlive"]
         else { return false }
         if let flag = keepAlive as? Bool { return flag }
         return (keepAlive as? [String: Any])?.isEmpty == false
+    }
+
+    /// The service's launchd plist. Without root brew looks for a root
+    /// service's in the user's LaunchAgents, where it isn't.
+    var plistPath: String? {
+        guard requiresRoot, let file else { return file }
+        return "/Library/LaunchDaemons/\(URL(fileURLWithPath: file).lastPathComponent)"
     }
 
     // MARK: Init
@@ -114,12 +124,41 @@ public struct BrewServiceItem: Identifiable, Codable, Hashable, Sendable {
 
     /// Starts the service and registers it to start at login (boot for root).
     public func start() async throws {
-        try await BrewService.shared.startService(name, privileged: requiresRoot)
+        try await BrewService.shared.startService(name, privileged: needsRootToStart)
     }
 
-    /// Starts the service for this session only.
+    /// Starts the service for this session only. brew can't do that for a
+    /// root service: it prints so and reports success.
     public func runOnce() async throws {
-        try await BrewService.shared.runService(name, privileged: requiresRoot)
+        guard await !needsRootToStart else {
+            throw BrewError.processFailure(
+                exitCode: 1,
+                stderr: "Error: \(name) runs as root, and Homebrew can’t start root services for one session only. Use Start, which also starts it at boot."
+            )
+        }
+        try await BrewService.shared.runService(name)
+    }
+
+    /// Whether the service is registered under root or, when it isn't
+    /// registered at all, its formula asks for root. Started without, brew
+    /// would register it for the user, where it can't work.
+    private var needsRootToStart: Bool {
+        get async {
+            guard user == nil else { return requiresRoot }
+            let data = try? await BrewService.shared.infoData([name], isCask: false)
+            return data.map(Self.formulaRequiresRoot) ?? false
+        }
+    }
+
+    /// Reads `service.require_root` from `brew info --json=v2`.
+    static func formulaRequiresRoot(_ data: Data) -> Bool {
+        struct Response: Decodable {
+            struct Formula: Decodable { let service: Service? }
+            struct Service: Decodable { let require_root: Bool? }
+            let formulae: [Formula]
+        }
+        let response = try? JSONDecoder().decode(Response.self, from: data)
+        return response?.formulae.first?.service?.require_root ?? false
     }
 
     /// Stops the service. With `keepRegistered` it still starts at next login.

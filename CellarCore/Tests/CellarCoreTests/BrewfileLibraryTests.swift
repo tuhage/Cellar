@@ -82,17 +82,17 @@ struct BrewfileLibraryTests {
 
     // MARK: Brewfile Files
 
-    @Test("brewfile_addFormulae_appendsOnlyMissingPackagesAndNeverOverwrites")
-    func brewfile_addFormulae_appendsOnlyMissingPackagesAndNeverOverwrites() throws {
+    @Test("brewfile_add_appendsOnlyMissingPackagesAndNeverOverwrites")
+    func brewfile_add_appendsOnlyMissingPackagesAndNeverOverwrites() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Brewfile-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let brewfile = Brewfile(kind: .project, name: "Test", path: Brewfile.path(forFileOrFolder: folder))
         try brewfile.write("# Keep me\nbrew \"wget\"\n")
 
         #expect(try !brewfile.createIfMissing())
-        let added = try brewfile.addFormulae(["wget", "jq"])
+        let added = try brewfile.add([.init(keyword: "brew", name: "wget"), .init(keyword: "brew", name: "jq")])
 
-        #expect(added == ["jq"])
+        #expect(added.map(\.name) == ["jq"])
         #expect(try brewfile.read() == "# Keep me\nbrew \"wget\"\nbrew \"jq\"\n")
     }
 
@@ -107,5 +107,30 @@ struct BrewfileLibraryTests {
         try brewfile.backUp()
 
         #expect(try String(contentsOf: brewfile.backupURL, encoding: .utf8) == "brew \"jq\"\n")
+    }
+
+    /// `~/Brewfile` is often a link into a dotfiles repository.
+    @Test("brewfile_link_writesBacksUpAndDatesTheFileItPointsTo")
+    func brewfile_link_writesBacksUpAndDatesTheFileItPointsTo() throws {
+        let fileManager = FileManager.default
+        let folder = fileManager.temporaryDirectory.appendingPathComponent("Brewfile-\(UUID().uuidString)")
+        let target = folder.appendingPathComponent("dotfiles/Brewfile")
+        let link = folder.appendingPathComponent("Brewfile")
+        try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "old\n".write(to: target, atomically: true, encoding: .utf8)
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: target)
+        let brewfile = Brewfile(kind: .mac, name: "This Mac", path: link.path)
+
+        try brewfile.backUp()
+        try brewfile.write("new\n")
+
+        #expect(try fileManager.destinationOfSymbolicLink(atPath: link.path) == target.path)
+        #expect(try String(contentsOf: target, encoding: .utf8) == "new\n")
+        #expect(try String(contentsOf: brewfile.backupURL, encoding: .utf8) == "old\n")
+
+        let edited = Date(timeIntervalSinceNow: 3_600)
+        try fileManager.setAttributes([.modificationDate: edited], ofItemAtPath: target.path)
+        let modified = try #require(brewfile.modificationDate)
+        #expect(abs(modified.timeIntervalSince(edited)) < 1)
     }
 }

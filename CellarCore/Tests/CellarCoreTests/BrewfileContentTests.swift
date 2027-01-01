@@ -4,6 +4,28 @@ import Testing
 @Suite("Brewfile Content")
 struct BrewfileContentTests {
 
+    /// `brew bundle cleanup` takes the trust from tap packages whose line
+    /// doesn't declare it.
+    @Test("entry_ofInstalledFormula_marksTapPackagesTrusted")
+    func entry_ofInstalledFormula_marksTapPackagesTrusted() {
+        func formula(_ fullName: String) -> Formula {
+            Formula(
+                name: Tap.packageName(fromQualified: fullName), fullName: fullName, desc: nil, license: nil,
+                homepage: nil, version: "1.0", deprecated: false, disabled: false, outdated: false, pinned: false,
+                dependencies: [], buildDependencies: [], installedOnRequest: true, installedAsDependency: false,
+                installedVersion: "1.0", isInstalled: true, installTime: nil, runtimeDependencies: [], isKegOnly: false
+            )
+        }
+
+        let core = BrewfileContent.Entry(formula("wget"))
+        let tap = BrewfileContent.Entry(formula("user/tap/foo"))
+
+        #expect(core.rawLine == "brew \"wget\"")
+        #expect(tap.rawLine == "brew \"user/tap/foo\", trusted: true")
+        #expect(BrewfileContent.parse(from: tap.rawLine).contains(keyword: "brew", name: "user/tap/foo"))
+    }
+
+
     @Test("parses entries with trailing options without crashing")
     func parsesEntriesWithOptions() {
         let content = BrewfileContent.parse(from: """

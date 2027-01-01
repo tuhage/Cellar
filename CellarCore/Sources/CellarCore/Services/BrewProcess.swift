@@ -75,7 +75,7 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
         try await Self.execute(
             executableURL: URL(fileURLWithPath: brewPath),
             arguments: arguments,
-            environment: Self.brewEnvironment()
+            environment: Self.brewEnvironment(for: arguments, brewPath: brewPath)
         )
     }
 
@@ -112,7 +112,7 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
                     try await Self.executeStreaming(
                         executableURL: URL(fileURLWithPath: self.brewPath),
                         arguments: arguments,
-                        environment: Self.brewEnvironment(),
+                        environment: Self.brewEnvironment(for: arguments, brewPath: self.brewPath),
                         includingStandardError: includingStandardError,
                         continuation: continuation
                     )
@@ -148,6 +148,7 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         let state = ProcessCancellationState(process: process)
+        let exit = exitStatus(of: process)
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
@@ -162,7 +163,7 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
 
             let stdout = PipeReader(stdoutPipe.fileHandleForReading)
             let stderr = PipeReader(stderrPipe.fileHandleForReading)
-            let exitCode = await waitForExit(process)
+            let exitCode = await exit.value
             async let stdoutData = stdout.result(waitingAtMost: pipeDrainGracePeriod)
             async let stderrData = stderr.result(waitingAtMost: pipeDrainGracePeriod)
 
@@ -189,6 +190,7 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         let state = ProcessCancellationState(process: process)
+        let exit = exitStatus(of: process)
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
         let forwardLine: @Sendable (String) -> Void = { line in
@@ -210,7 +212,7 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
                 stderrPipe.fileHandleForReading,
                 onLine: includingStandardError ? forwardLine : nil
             )
-            let status = await waitForExit(process)
+            let status = await exit.value
             async let stdoutDrained = stdout.result(waitingAtMost: pipeDrainGracePeriod)
             async let stderrData = stderr.result(waitingAtMost: pipeDrainGracePeriod)
 
@@ -244,13 +246,18 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
         return process
     }
 
-    private static func waitForExit(_ process: Process) async -> Int32 {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                process.waitUntilExit()
-                continuation.resume(returning: process.terminationStatus)
-            }
+    /// The process's exit code once it exits; call before launching it.
+    ///
+    /// Don't use `waitUntilExit()`: on macOS 27, called on another thread
+    /// than `run()`, it often never returns although the process is gone.
+    /// The task is unstructured so a cancelled caller still waits for the exit.
+    private static func exitStatus(of process: Process) -> Task<Int32, Never> {
+        let (statuses, continuation) = AsyncStream.makeStream(of: Int32.self)
+        process.terminationHandler = { process in
+            continuation.yield(process.terminationStatus)
+            continuation.finish()
         }
+        return Task { await statuses.first { _ in true } ?? -1 }
     }
 
     // MARK: - Brew Path Resolution
@@ -268,9 +275,13 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
     private static let customBrewPathKey = "customBrewPath"
 
     /// A brew executable the user picked, for installs outside the
-    /// standard prefixes. Checked before the standard locations.
+    /// standard prefixes. Checked before the standard locations. The app
+    /// saves it; the `cellar` command reads it from the app's settings.
     public static var customBrewPath: String? {
-        get { UserDefaults.standard.string(forKey: customBrewPathKey) }
+        get {
+            UserDefaults.standard.string(forKey: customBrewPathKey)
+                ?? UserDefaults(suiteName: "com.tuhage.Cellar")?.string(forKey: customBrewPathKey)
+        }
         set { UserDefaults.standard.set(newValue, forKey: customBrewPathKey) }
     }
 
@@ -287,11 +298,33 @@ public nonisolated final class BrewProcess: BrewProcessProtocol, Sendable {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    private static func brewEnvironment() -> [String: String] {
+    /// The app's environment plus the `PATH` brew expects and what keeps it
+    /// from doing more than it was asked to.
+    static func brewEnvironment(for arguments: [String], brewPath: String) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
+        env["PATH"] = searchPath(extending: env["PATH"], brewPath: brewPath)
         env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
         env["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
+        if arguments.first == "uninstall" {
+            // brew would also remove dependencies nothing needs anymore,
+            // which the confirmation doesn't show. Remove Unused does that,
+            // with a preview. `cleanup` keeps it: its dry run lists them.
+            env["HOMEBREW_NO_AUTOREMOVE"] = "1"
+        }
         return env
+    }
+
+    /// Apps opened from Finder get a bare `PATH`. With it `brew bundle`
+    /// doesn't find npm, code or cargo — leaving their packages out of an
+    /// export — and `brew doctor` warns about the `PATH` itself. This adds
+    /// the folders a Terminal would have.
+    static func searchPath(extending path: String?, brewPath: String) -> String {
+        let bin = URL(fileURLWithPath: brewPath).deletingLastPathComponent()
+        let sbin = bin.deletingLastPathComponent().appending(path: "sbin", directoryHint: .notDirectory)
+        let current = (path ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
+        let first = [bin.path, sbin.path, "/usr/local/bin"].filter { !current.contains($0) }
+        let last = ["\(NSHomeDirectory())/.cargo/bin"].filter { !current.contains($0) }
+        return (first + current + last).joined(separator: ":")
     }
 
     // MARK: - Privileged Command Building

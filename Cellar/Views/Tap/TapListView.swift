@@ -105,7 +105,7 @@ struct TapListView: View {
 
         ToolbarItem(placement: .status) {
             if !store.taps.isEmpty {
-                Text("\(store.taps.count) taps")
+                Text(String.count(store.taps.count, "tap"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, Spacing.item)

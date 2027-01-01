@@ -4,6 +4,7 @@ import SwiftUI
 /// Keyboard Shortcuts window can't drift apart.
 enum AppShortcut: CaseIterable {
     case quickOpen
+    case search
     case showActivity
     case reload
     case checkForPackageUpdates
@@ -17,6 +18,7 @@ enum AppShortcut: CaseIterable {
     var key: KeyEquivalent {
         switch self {
         case .quickOpen: "k"
+        case .search: "f"
         case .showActivity: "a"
         case .reload, .checkForPackageUpdates: "r"
         case .upgradeAll, .upgradeSelection: "u"
@@ -29,7 +31,7 @@ enum AppShortcut: CaseIterable {
 
     var modifiers: EventModifiers {
         switch self {
-        case .quickOpen, .reload, .upgradeSelection, .uninstallSelection: .command
+        case .quickOpen, .search, .reload, .upgradeSelection, .uninstallSelection: .command
         case .showActivity, .upgradeAll, .cleanUp, .toggleService: [.command, .shift]
         case .checkForPackageUpdates: [.command, .option]
         case .restartService: [.command, .shift, .option]
@@ -39,6 +41,7 @@ enum AppShortcut: CaseIterable {
     var title: String {
         switch self {
         case .quickOpen: "Quick Open"
+        case .search: "Search This Page"
         case .showActivity: "Show Activity"
         case .reload: "Reload"
         case .checkForPackageUpdates: "Check for Package Updates"
@@ -72,7 +75,7 @@ extension AppShortcut {
 
     var category: Category {
         switch self {
-        case .quickOpen, .showActivity: .navigation
+        case .quickOpen, .search, .showActivity: .navigation
         case .reload, .checkForPackageUpdates, .upgradeAll, .upgradeSelection, .uninstallSelection, .cleanUp: .packages
         case .toggleService, .restartService: .services
         }
