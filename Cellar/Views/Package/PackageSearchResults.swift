@@ -24,34 +24,40 @@ struct PackageSearchResults: View {
     }
 
     var body: some View {
-        @Bindable var list = list
         let results = results
 
-        List(selection: $list.selection) {
-            if !results.isEmpty {
-                Section {
-                    ForEach(results) { package in
-                        SearchResultRow(package: package, store: store)
-                    }
-                } header: {
-                    CountedSectionHeader(
-                        title: list.isSearching ? "Searching Homebrew\u{2026}" : "Homebrew",
-                        systemImage: "magnifyingglass",
-                        count: results.count
-                    )
-                } footer: {
-                    if results.contains(where: \.isNameOnly) {
-                        Text("Only names are shown past the first \(PackageStore.searchDetailLimit) results. Select one to see its details.")
-                    }
+        // The list appears together with its rows. On macOS 27 a section
+        // added to an empty list that is already on screen keeps one-line
+        // rows, which clips the description, version and Install button.
+        if results.isEmpty {
+            emptyState
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            resultList(results)
+        }
+    }
+
+    private func resultList(_ results: [PackageType]) -> some View {
+        @Bindable var list = list
+
+        return List(selection: $list.selection) {
+            Section {
+                ForEach(results) { package in
+                    SearchResultRow(package: package, store: store)
+                }
+            } header: {
+                CountedSectionHeader(
+                    title: list.isSearching ? "Searching Homebrew\u{2026}" : "Homebrew",
+                    systemImage: "magnifyingglass",
+                    count: results.count
+                )
+            } footer: {
+                if results.contains(where: \.isNameOnly) {
+                    Text("Only names are shown past the first \(PackageStore.searchDetailLimit) results. Select one to see its details.")
                 }
             }
         }
         .contextMenu(forSelectionType: PackageID.self, menu: menu, primaryAction: showDetails)
-        .overlay {
-            if results.isEmpty {
-                emptyState
-            }
-        }
     }
 
     @ViewBuilder
@@ -101,6 +107,8 @@ private struct SearchResultRow: View {
             }
         }
         .padding(.vertical, Spacing.textPair)
+        // Otherwise the separator starts at the Install button's label.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 }
 
