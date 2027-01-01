@@ -11,6 +11,7 @@ struct PackageDetailView: View {
     @State private var uninstallRequest: UninstallRequest?
     /// Details for a search result that arrived with a name only.
     @State private var fetchedDetails: PackageType?
+    @State private var detailsError: String?
 
     /// Once installed, the package itself is current again.
     private var shown: PackageType {
@@ -23,6 +24,9 @@ struct PackageDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.section) {
                 header
+                if shown.isNameOnly {
+                    detailsStatus
+                }
                 actions
                 if let caveats = shown.caveats {
                     caveatsSection(caveats)
@@ -68,6 +72,30 @@ struct PackageDetailView: View {
 
     private var tint: Color {
         shown.kind.color
+    }
+
+    /// While a name-only search result has no details yet.
+    @ViewBuilder
+    private var detailsStatus: some View {
+        if let detailsError {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.item) {
+                Label("Details couldn’t be loaded: \(detailsError)", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Try Again") { Task { await fetchDetailsIfNeeded() } }
+                    .controlSize(.small)
+            }
+            .font(.callout)
+        } else {
+            Label {
+                Text("Loading details\u{2026}")
+            } icon: {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Actions
@@ -120,7 +148,10 @@ struct PackageDetailView: View {
             .prominentButtonStyle()
             .controlSize(.large)
             .disabled(true)
-        } else if let primary = PackagePrimaryAction(package: shown, store: store) {
+        } else if PackageActivity(shown, activityStore: activityStore) == nil,
+                  let primary = PackagePrimaryAction(package: shown, store: store) {
+            // Not for a package a running batch has finished with: it still
+            // reads as outdated until the lists reload at the end.
             Button {
                 Task { await primary.perform() }
             } label: {
@@ -278,11 +309,18 @@ struct PackageDetailView: View {
     /// Search results past the first few have only a name; ask brew for the rest.
     private func fetchDetailsIfNeeded() async {
         guard package.isNameOnly else { return }
-        switch package {
-        case .formula(let formula):
-            fetchedDetails = try? await Formula.info(named: [formula.name]).first.map(PackageType.formula)
-        case .cask(let cask):
-            fetchedDetails = try? await Cask.info(named: [cask.token]).first.map(PackageType.cask)
+        detailsError = nil
+        do {
+            switch package {
+            case .formula(let formula):
+                fetchedDetails = try await Formula.info(named: [formula.name]).first.map(PackageType.formula)
+            case .cask(let cask):
+                fetchedDetails = try await Cask.info(named: [cask.token]).first.map(PackageType.cask)
+            }
+            if fetchedDetails == nil { detailsError = "Homebrew returned nothing for \(package.identifier)." }
+        } catch {
+            guard !isOperationCancellation(error) else { return }
+            detailsError = error.briefDescription
         }
     }
 }

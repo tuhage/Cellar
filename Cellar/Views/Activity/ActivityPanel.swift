@@ -14,12 +14,17 @@ struct ActivityPanel: View {
                     description: "Installs, upgrades and other Homebrew operations appear here."
                 )
             } else {
-                List {
-                    section("Running", operations: running)
-                    section("Needs Attention", operations: failed)
-                    section("Done", operations: done)
+                // A plain stack on purpose. On macOS 27 a section added to a
+                // visible `List` can keep one-line rows, hiding a new
+                // operation's progress, and a `LazyVStack` keeps showing an
+                // operation as running after it moved to another section.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.none) {
+                        ForEach(ActivityGroup.allCases, id: \.self) { group in
+                            section(group)
+                        }
+                    }
                 }
-                .listStyle(.plain)
             }
             Divider()
             footer
@@ -28,19 +33,24 @@ struct ActivityPanel: View {
 
     // MARK: - Sections
 
-    private var running: [BrewOperation] { store.operations.filter(\.isRunning) }
-    private var failed: [BrewOperation] { store.operations.filter(\.isFailed) }
-    private var done: [BrewOperation] { store.operations.filter { !$0.isRunning && !$0.isFailed } }
-
     @ViewBuilder
-    private func section(_ title: String, operations: [BrewOperation]) -> some View {
+    private func section(_ group: ActivityGroup) -> some View {
+        let operations = store.operations.filter(group.includes)
         if !operations.isEmpty {
             Section {
-                ForEach(operations) { operation in
+                DividedForEach(data: operations) { operation in
                     ActivityRow(operation: operation)
+                        .padding(.horizontal, Spacing.cardPadding)
                 }
             } header: {
-                Text("\(title) · \(operations.count)")
+                Text("\(group.title) · \(operations.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, Spacing.cardPadding)
+                    .padding(.vertical, Spacing.related)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quinary)
+                    .accessibilityAddTraits(.isHeader)
             }
         }
     }
@@ -59,7 +69,7 @@ struct ActivityPanel: View {
             Button("Clear Completed") {
                 store.clearCompleted()
             }
-            .disabled(done.isEmpty)
+            .disabled(!store.operations.contains(where: ActivityGroup.done.includes))
             .help("Remove finished operations; failures stay until removed")
         }
         .buttonStyle(.borderless)
@@ -71,6 +81,31 @@ struct ActivityPanel: View {
         let directory = ActivityLogService.shared.directory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         NSWorkspace.shared.open(directory)
+    }
+}
+
+// MARK: - ActivityGroup
+
+/// The panel's sections, in the order they are shown.
+private enum ActivityGroup: CaseIterable {
+    case running
+    case needsAttention
+    case done
+
+    var title: String {
+        switch self {
+        case .running: "Running"
+        case .needsAttention: "Needs Attention"
+        case .done: "Done"
+        }
+    }
+
+    func includes(_ operation: BrewOperation) -> Bool {
+        switch self {
+        case .running: operation.isRunning
+        case .needsAttention: operation.isFailed
+        case .done: !operation.isRunning && !operation.isFailed
+        }
     }
 }
 

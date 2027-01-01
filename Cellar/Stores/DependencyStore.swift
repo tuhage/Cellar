@@ -23,6 +23,7 @@ final class DependencyStore: LoadableStore {
     var isLoading = false
     var errorMessage: String?
     var lastUpdated: Date?
+    @ObservationIgnored var loadGeneration = 0
     var searchQuery = ""
     var searchScope: DependencySearchScope {
         didSet { UserDefaults.standard.set(searchScope.rawValue, forKey: SettingsKey.dependencySearchScope) }

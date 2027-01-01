@@ -22,6 +22,7 @@ final class PackageStore: LoadableStore {
     var isLoading = false
     var errorMessage: String?
     var lastUpdated: Date?
+    @ObservationIgnored var loadGeneration = 0
     /// Set to show the Upgrade All preview from anywhere in the app.
     var isUpgradePreviewPresented = false
 
@@ -241,17 +242,31 @@ final class PackageStore: LoadableStore {
         }
     }
 
-    /// Uninstalls one package after another.
+    /// Uninstalls one package after another, those that need others first:
+    /// brew refuses to remove a formula while an installed one needs it.
     /// - Parameters:
     ///   - ignoringDependents: Remove formulae other formulae still need.
     ///   - zap: Also delete cask app data.
     func uninstall(_ packages: [PackageType], ignoringDependents: Bool = false, zap: Bool = false) async {
-        for package in packages {
+        for package in Self.removalOrder(packages) {
             switch package {
             case .formula(let formula): await uninstall(formula, force: ignoringDependents)
             case .cask(let cask): await uninstall(cask, zap: zap)
             }
         }
+    }
+
+    /// Casks, which may need formulae, then formulae before their own
+    /// dependencies. Runtime dependencies include indirect ones, so a
+    /// formula always has more of them than anything it needs.
+    private static func removalOrder(_ packages: [PackageType]) -> [PackageType] {
+        func dependencyCount(_ package: PackageType) -> Int {
+            switch package {
+            case .cask: .max
+            case .formula(let formula): formula.runtimeDependencies.count
+            }
+        }
+        return packages.sorted { dependencyCount($0) > dependencyCount($1) }
     }
 
     // MARK: Pin
@@ -361,8 +376,13 @@ final class PackageStore: LoadableStore {
                         failures.append(package.identifier)
                     }
                 }
+                activity.endCancellation()
                 await self.load(forceRefresh: true)
                 guard failures.isEmpty else { throw UpgradeBatchFailure(packages: failures) }
+            }
+            // A cancelled batch stops before its reload, with some packages upgraded.
+            if self.upgradeAllOperation?.status == .cancelled {
+                await self.load(forceRefresh: true)
             }
         }
     }

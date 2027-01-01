@@ -13,9 +13,11 @@ enum Navigator {
         UserDefaults.standard.set(item.rawValue, forKey: SettingsKey.selectedSidebarItem)
     }
 
-    /// Selects an installed package on its Formulae or Casks page.
+    /// Selects an installed package on its Formulae or Casks page and shows
+    /// it in the inspector.
     static func show(_ package: PackageID, in store: PackageStore) {
         store.list(package.kind).select(package)
+        UserDefaults.standard.set(true, forKey: SettingsKey.showsInspector(.package))
         show(package.kind.sidebarItem)
     }
 

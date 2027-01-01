@@ -50,7 +50,6 @@ struct KeyboardShortcutsView: View {
     private static let generalShortcuts = [
         Shortcut(keys: "\u{2318},", description: "Settings"),
         Shortcut(keys: "\u{2318}/", description: "Keyboard Shortcuts"),
-        Shortcut(keys: "\u{2318}F", description: "Search"),
         Shortcut(keys: "\u{2318}W", description: "Close Window"),
         Shortcut(keys: "\u{2318}Q", description: "Quit Cellar"),
     ]

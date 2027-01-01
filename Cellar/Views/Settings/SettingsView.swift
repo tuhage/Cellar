@@ -167,7 +167,7 @@ private struct MaintenanceTab: View {
             } header: {
                 Text("Cleanup")
             } footer: {
-                Text("Removes old package versions and cached downloads.")
+                Text("Runs without asking. Removes old package versions, outdated downloads and dependencies nothing needs anymore.")
             }
 
             Section {
@@ -204,7 +204,7 @@ private struct ExtensionsTab: View {
             } header: {
                 Text("Command Line Tool")
             } footer: {
-                Text("Installs the `cellar` command at /usr/local/bin so you can manage Homebrew from the terminal.")
+                Text("Installs the `cellar` command next to `brew` so you can manage Homebrew from the terminal.")
             }
 
             Section {
@@ -509,7 +509,8 @@ private struct FinderMonitoredPathsRow: View {
 
     private func add(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
-        let path = url.path(percentEncoded: false)
+        // `path` has no trailing slash, like the default folders.
+        let path = url.path
         guard !paths.contains(path) else { return }
         paths.append(path)
         AppGroupStorage.finderSyncPaths = paths

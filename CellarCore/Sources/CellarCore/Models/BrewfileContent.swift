@@ -38,6 +38,26 @@ public struct BrewfileContent: Sendable, Equatable {
             self.init(keyword: keyword, name: name, rawLine: "\(keyword) \"\(name)\"")
         }
 
+        /// The entry that keeps an installed formula. brew leaves formulae
+        /// it doesn't trust out of its list, so a listed one is trusted.
+        public init(_ formula: Formula) {
+            self.init(keyword: "brew", name: formula.fullName, isTrusted: true)
+        }
+
+        /// The entry that keeps an installed cask. brew lists one it doesn't
+        /// trust by name only, without reading its homepage.
+        public init(_ cask: Cask) {
+            self.init(keyword: "cask", name: cask.fullToken, isTrusted: cask.homepage != nil)
+        }
+
+        /// A tap's package also says that it is trusted, as `brew bundle dump`
+        /// does: `brew bundle cleanup` takes the trust from every package
+        /// whose line doesn't, and brew then refuses to load it.
+        private init(keyword: String, name: String, isTrusted: Bool) {
+            let trust = isTrusted && name.contains("/") ? ", trusted: true" : ""
+            self.init(keyword: keyword, name: name, rawLine: "\(keyword) \"\(name)\"\(trust)")
+        }
+
         /// Whether this entry names `formula`, written short (`foo`) or
         /// tap-qualified (`user/tap/foo`).
         public func matches(_ formula: Formula) -> Bool {

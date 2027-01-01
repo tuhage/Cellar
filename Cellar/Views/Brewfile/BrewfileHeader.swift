@@ -97,14 +97,14 @@ struct BrewfileHeader: View {
 
                 if brewfile.kind == .mac {
                     macActions
-                } else if !brewfile.services.isEmpty {
+                } else if !brewfile.services.isEmpty || store.isActivated(brewfile) {
                     activationActions
                 }
             }
             .disabled(isBusy)
 
             Menu {
-                BrewfileMenuItems(brewfile: brewfile, sheet: $sheet, confirmation: $confirmation)
+                BrewfileMenuItems(brewfile: brewfile, store: store, sheet: $sheet, confirmation: $confirmation)
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
@@ -139,7 +139,7 @@ struct BrewfileHeader: View {
     @ViewBuilder
     private var activationActions: some View {
         if store.isActivated(brewfile) {
-            if store.serviceState(of: brewfile) != .running {
+            if !brewfile.services.isEmpty, store.serviceState(of: brewfile) != .running {
                 Button("Start Stopped Services\u{2026}", systemImage: "play.circle") {
                     sheet = .activate(brewfile)
                 }

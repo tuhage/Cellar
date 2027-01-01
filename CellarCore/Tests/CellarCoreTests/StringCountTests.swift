@@ -5,8 +5,7 @@ import Testing
 @Suite("String.count")
 struct StringCountTests {
 
-    /// Grammar agreement follows the current language.
-    @Test("stringCount_agreesWithCount", .enabled(if: Locale.current.language.languageCode == .english))
+    @Test("stringCount_agreesWithCount")
     func stringCount_agreesWithCount() {
         #expect(String.count(1, "package") == "1 package")
         #expect(String.count(3, "package") == "3 packages")

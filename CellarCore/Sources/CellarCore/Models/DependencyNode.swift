@@ -145,16 +145,17 @@ public struct DependencyGraph: Sendable {
     // MARK: Parsing
 
     /// Parses `brew deps --installed`: one `package: dep dep…` line per
-    /// installed package, `package:` alone when it has none.
+    /// installed package, `package:` alone when it has none. Names from taps
+    /// ("user/tap/foo") are shortened to the one the package installs as.
     public static func parse(_ depsOutput: String) -> [String: [String]] {
         var dependencies: [String: [String]] = [:]
         for line in depsOutput.split(whereSeparator: \.isNewline) {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let package = line[..<colon].trimmingCharacters(in: .whitespaces)
             guard !package.isEmpty else { continue }
-            dependencies[package] = line[line.index(after: colon)...]
+            dependencies[Tap.packageName(fromQualified: package)] = line[line.index(after: colon)...]
                 .split(separator: " ")
-                .map(String.init)
+                .map { Tap.packageName(fromQualified: String($0)) }
         }
         return dependencies
     }

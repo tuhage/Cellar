@@ -10,6 +10,15 @@ extension NSApplication {
         }
     }
 
+    /// Moves the cursor to the front window's toolbar search field; does
+    /// nothing on a page without one.
+    func beginSearch() {
+        keyWindow?.toolbar?.items
+            .compactMap { $0 as? NSSearchToolbarItem }
+            .first?
+            .beginSearchInteraction()
+    }
+
     var isMainWindowInFront: Bool {
         isActive && cellarMainWindow?.isVisible == true
     }

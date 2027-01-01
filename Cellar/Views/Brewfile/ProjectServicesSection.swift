@@ -53,7 +53,7 @@ struct ProjectServicesSection: View {
             Spacer()
             if let service {
                 ServiceStatusBadge(service: service, isBusy: serviceStore.isBusy(service))
-            } else {
+            } else if serviceStore.lastUpdated != nil {
                 StatusBadge(text: "Not Installed", color: .orange, icon: "exclamationmark.triangle")
             }
             Button {

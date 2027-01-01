@@ -85,6 +85,9 @@ struct OnboardingView: View {
                         .controlSize(.small)
                 }
                 .font(.callout)
+
+                Button("Open Terminal Again", systemImage: "terminal", action: openInstallerInTerminal)
+                    .help("Start the installer again if you closed it")
             } else {
                 Button(action: openInstallerInTerminal) {
                     Label("Install in Terminal", systemImage: "terminal")

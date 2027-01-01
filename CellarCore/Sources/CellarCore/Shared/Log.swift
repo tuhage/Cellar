@@ -18,7 +18,6 @@ public enum Log {
     /// UNUserNotification scheduling and permission
     public static let notifications = Logger(subsystem: subsystem, category: "notifications")
     /// CLI tool symlink installation
-    public static let cliInstall   = Logger(subsystem: subsystem, category: "cli-install")
     /// CoreSpotlight indexing
     public static let spotlight    = Logger(subsystem: subsystem, category: "spotlight")
     /// Activity log files written to ~/Library/Logs/Cellar

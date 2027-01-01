@@ -136,6 +136,10 @@ struct ActivityRow: View {
     private var actions: some View {
         HStack(spacing: Spacing.item) {
             Spacer()
+            if operation.isFailed {
+                Button("Dismiss", systemImage: "xmark") { store.remove(operation.id) }
+                    .help("Remove this failure from the list; its log is kept")
+            }
             if store.canRetry(operation.id) {
                 Button("Retry", systemImage: "arrow.clockwise") {
                     Task { await store.retry(operation.id) }

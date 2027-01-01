@@ -5,6 +5,33 @@ import Foundation
 @Suite("Services")
 struct ServiceTests {
 
+    /// brew reports a root service's plist in the user's LaunchAgents.
+    @Test("service_plistPath_findsRootServicesInLaunchDaemons")
+    func service_plistPath_findsRootServicesInLaunchDaemons() {
+        func service(user: String?) -> BrewServiceItem {
+            BrewServiceItem(
+                name: "tailscale", status: .none, user: user,
+                file: "/Users/me/Library/LaunchAgents/sh.brew.tailscale.plist",
+                exitCode: nil, pid: nil, registered: nil
+            )
+        }
+
+        #expect(service(user: "root").plistPath == "/Library/LaunchDaemons/sh.brew.tailscale.plist")
+        #expect(service(user: "me").plistPath == "/Users/me/Library/LaunchAgents/sh.brew.tailscale.plist")
+        #expect(service(user: "root").isRegistered)
+        #expect(!service(user: nil).isRegistered)
+    }
+
+    @Test("service_formulaRequiresRoot_readsTheFormulasServiceBlock")
+    func service_formulaRequiresRoot_readsTheFormulasServiceBlock() {
+        func requiresRoot(_ json: String) -> Bool { BrewServiceItem.formulaRequiresRoot(Data(json.utf8)) }
+
+        #expect(requiresRoot(#"{"formulae":[{"service":{"run":"x","require_root":true}}],"casks":[]}"#))
+        #expect(!requiresRoot(#"{"formulae":[{"service":{"run":"x"}}],"casks":[]}"#))
+        #expect(!requiresRoot(#"{"formulae":[{"service":null}],"casks":[]}"#))
+    }
+
+
     // MARK: Status
 
     @Test("serviceStatus_decode_mapsEveryBrewStatus")

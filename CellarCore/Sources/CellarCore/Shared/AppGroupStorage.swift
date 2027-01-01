@@ -87,6 +87,18 @@ public enum AppGroupStorage {
         }
     }
 
+    static func exists(_ fileName: String) -> Bool {
+        FileManager.default.fileExists(atPath: containerURL.appendingPathComponent(fileName).path)
+    }
+
+    static func remove(_ fileName: String) {
+        do {
+            try FileManager.default.removeItem(at: containerURL.appendingPathComponent(fileName))
+        } catch {
+            logger.error("Failed to remove '\(fileName, privacy: .public)': \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     // MARK: - Shared UserDefaults
 
     /// UserDefaults shared across all targets via App Group.
@@ -95,12 +107,15 @@ public enum AppGroupStorage {
     /// Key for the Finder Sync monitored directory paths.
     public static let finderSyncPathsKey = "finderSyncMonitoredPaths"
 
+    /// Posted when the monitored paths change, for the running extension.
+    public static let finderSyncPathsDidChange = Notification.Name("com.tuhage.Cellar.finderSyncPathsDidChange")
+
     /// Default directories for Finder Sync monitoring (non-TCC-protected only).
+    /// The home folder comes from the user database: in the sandboxed
+    /// extension Foundation returns its container instead.
     public static let defaultFinderSyncPaths: [String] = {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return ["Projects", "Developer"].map {
-            home.appendingPathComponent($0).path
-        }
+        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+        return ["Projects", "Developer"].map { "\(home)/\($0)" }
     }()
 
     /// The currently configured Finder Sync monitored paths.
@@ -110,6 +125,9 @@ public enum AppGroupStorage {
         }
         set {
             sharedDefaults?.set(newValue, forKey: finderSyncPathsKey)
+            DistributedNotificationCenter.default().postNotificationName(
+                finderSyncPathsDidChange, object: nil, userInfo: nil, deliverImmediately: true
+            )
         }
     }
 }

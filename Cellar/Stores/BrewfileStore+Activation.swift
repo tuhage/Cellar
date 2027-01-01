@@ -55,7 +55,7 @@ extension BrewfileStore {
     /// `registerAtLogin` off, services run for this session only
     /// (`brew services run`). Rolls back if a step fails.
     func activate(_ project: Brewfile, plan: ActivationPlan, registerAtLogin: Bool) async {
-        await activityStore.perform(.projectActivate(name: project.name)) { activity in
+        await activityStore.perform(.projectActivate(name: project.name), reloading: reloadServices) { activity in
             var stopped: [String] = []
             var started: [String] = []
             do {
@@ -74,14 +74,13 @@ extension BrewfileStore {
             self.library.activation = plan.activation
             self.save()
         }
-        await services.load(forceRefresh: true)
     }
 
     /// Stops only the services activation started; ones that were already
     /// running keep running.
     func deactivate(_ project: Brewfile) async {
         let toStop = servicesToStopOnDeactivation(of: project)
-        await activityStore.perform(.projectDeactivate(name: project.name)) { activity in
+        await activityStore.perform(.projectDeactivate(name: project.name), reloading: reloadServices) { activity in
             var stopped: [String] = []
             do {
                 for name in toStop {
@@ -95,10 +94,13 @@ extension BrewfileStore {
             self.library.activation = nil
             self.save()
         }
-        await services.load(forceRefresh: true)
     }
 
     // MARK: Private
+
+    private func reloadServices() async {
+        await services.load(forceRefresh: true)
+    }
 
     /// The listed service, or one built from the name for a service brew
     /// doesn't list yet; `BrewServiceItem` asks for a password for root ones.
@@ -121,15 +123,21 @@ extension BrewfileStore {
         try await service(named: name).stop()
     }
 
-    /// Best-effort restore of the services touched before a failure.
+    /// Best-effort restore of the services touched before a failure or
+    /// cancellation. Unstructured, since brew wouldn't run anymore in a
+    /// cancelled task. The service list still tells from before the change
+    /// whether a stopped service also started at login.
     private func rollBack(starting toStart: [String], stopping toStop: [String], in activity: ActivityContext) async {
-        for name in toStop.reversed() {
-            do { try await stopService(name, in: activity) } catch { activity.log("Rollback couldn’t stop \(name)") }
-        }
-        for name in toStart {
-            do { try await startService(name, registerAtLogin: false, in: activity) } catch {
-                activity.log("Rollback couldn’t start \(name)")
+        await Task {
+            for name in toStop.reversed() {
+                do { try await stopService(name, in: activity) } catch { activity.log("Rollback couldn’t stop \(name)") }
             }
-        }
+            for name in toStart {
+                let startedAtLogin = service(named: name).user != nil
+                do { try await startService(name, registerAtLogin: startedAtLogin, in: activity) } catch {
+                    activity.log("Rollback couldn’t start \(name)")
+                }
+            }
+        }.value
     }
 }

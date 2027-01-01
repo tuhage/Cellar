@@ -142,7 +142,7 @@ struct DependencyGraphView: View {
                     systemImage: "shippingbox.and.arrow.backward"
                 )
             }
-            .disabled(removableCount == 0 || maintenanceStore.isRunning)
+            .disabled(removableCount == 0 || activityStore.isActive(.homebrew))
             .help("Uninstall dependencies nothing needs anymore (brew autoremove)")
         }
     }

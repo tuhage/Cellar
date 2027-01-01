@@ -12,6 +12,7 @@ final class DiskUsageStore: LoadableStore {
     var isLoading = false
     var errorMessage: String?
     var lastUpdated: Date?
+    @ObservationIgnored var loadGeneration = 0
 
     private static let cache = CachePolicy(fileName: "cache-disk-usage.json", maxAge: 600)
 

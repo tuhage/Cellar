@@ -65,7 +65,9 @@ enum ServiceAction: CaseIterable, Identifiable {
     /// Whether the action makes sense in the service's current state.
     func isAvailable(for service: BrewServiceItem) -> Bool {
         switch self {
-        case .start, .runOnce: !service.isRunning
+        case .start: !service.isRunning
+        // brew can only start root services at boot as well.
+        case .runOnce: !service.isRunning && !service.requiresRoot
         // A loaded service that isn't running (failed, scheduled) can still be unloaded or restarted.
         case .stop, .restart: service.status != .none
         case .stopKeepingRegistration, .forceQuit: service.isRunning

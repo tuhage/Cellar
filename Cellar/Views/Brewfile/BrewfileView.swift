@@ -77,12 +77,17 @@ struct BrewfileView: View {
 
     @State private var sheet: BrewfileSheet?
     @State private var confirmation: BrewfileConfirmation?
-    @State private var folderToLocate: Brewfile?
+    /// The project whose folder is being located, and whether the panel is
+    /// open: SwiftUI closes the panel before it reports the chosen folder.
+    @State private var projectToLocate: Brewfile?
+    @State private var isLocatingFolder = false
     @State private var searchText = ""
 
     private static let listWidth: CGFloat = 250
 
     var body: some View {
+        @Bindable var store = store
+
         HStack(spacing: 0) {
             BrewfileListColumn(sheet: $sheet, confirmation: $confirmation)
                 .frame(width: Self.listWidth)
@@ -90,7 +95,9 @@ struct BrewfileView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { banners }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: Spacing.none) { banners }
+        }
         .navigationTitle("Brewfiles")
         .dataFreshness(store.lastChecked)
         .searchable(text: $searchText, placement: .toolbar, prompt: "Filter packages")
@@ -106,8 +113,14 @@ struct BrewfileView: View {
         } message: { request in
             Text(request.message)
         }
-        .fileImporter(isPresented: $folderToLocate.isPresent(), allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result, let brewfile = folderToLocate {
+        .alert("Add This Brewfile?", isPresented: $store.linkedPath.isPresent(), presenting: store.linkedPath) { path in
+            Button("Add Brewfile") { store.addDropped([URL(fileURLWithPath: path)]) }
+            Button("Cancel", role: .cancel) {}
+        } message: { path in
+            Text("A link opened \(path.abbreviatingWithTildeInPath).\n\nA Brewfile is code that Homebrew runs, even just to check its packages. Add it only if you trust where it came from.")
+        }
+        .fileImporter(isPresented: $isLocatingFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result, let brewfile = projectToLocate {
                 Task { await store.relocate(brewfile, to: url) }
             }
         }
@@ -138,7 +151,7 @@ struct BrewfileView: View {
                 searchText: searchText,
                 sheet: $sheet,
                 confirmation: $confirmation,
-                locateFolder: { folderToLocate = brewfile }
+                locateFolder: { locateFolder(of: brewfile) }
             )
         } else {
             EmptyStateView(
@@ -147,6 +160,11 @@ struct BrewfileView: View {
                 description: "Select a Brewfile, or drop a project folder on the list."
             )
         }
+    }
+
+    private func locateFolder(of brewfile: Brewfile) {
+        projectToLocate = brewfile
+        isLocatingFolder = true
     }
 
     // MARK: - Banners
@@ -166,10 +184,10 @@ struct BrewfileView: View {
                 NoticeBanner(
                     tint: .orange,
                     systemImage: "shippingbox",
-                    title: "\(brewfile.pendingPackages.count) packages from your project are waiting for its folder",
+                    title: "\(String.count(brewfile.pendingPackages.count, "package")) from your project waiting for its folder",
                     message: "\(brewfile.pendingPackages.formatted(.list(type: .and))) will be added to the Brewfile once Cellar finds \(brewfile.folderURL.lastPathComponent)."
                 ) {
-                    Button("Locate Folder\u{2026}") { folderToLocate = brewfile }
+                    Button("Locate Folder\u{2026}") { locateFolder(of: brewfile) }
                 }
             }
         }

@@ -68,7 +68,7 @@ struct PackageTable: View {
             }
             .tableStyle(.inset(alternatesRowBackgrounds: false))
             .contextMenu(forSelectionType: PackageID.self, menu: menu, primaryAction: showDetails)
-            .onDeleteCommand(perform: uninstallSelection)
+            .onDeleteCommand { uninstallSelection(in: rows) }
             .onChange(of: sortOrder) { _, order in
                 Self.sortStorage(for: kind).save(order)
             }
@@ -124,7 +124,7 @@ struct PackageTable: View {
             }
         } else {
             EmptyStateView(
-                title: filter.emptyTitle(for: kind),
+                title: query.isEmpty ? filter.emptyTitle(for: kind) : "\(filter.emptyTitle(for: kind)) match “\(query)”",
                 systemImage: "line.3.horizontal.decrease.circle",
                 actionTitle: "Show All",
                 actionSystemImage: "line.3.horizontal.decrease.circle"
@@ -136,9 +136,10 @@ struct PackageTable: View {
 
     // MARK: - Actions
 
-    /// Delete key: confirm uninstalling the selected packages.
-    private func uninstallSelection() {
-        let packages = list.selection.compactMap(store.package).filter { !store.isBusy($0) }
+    /// Delete key: confirm uninstalling the selected packages. The selection
+    /// keeps packages the filter or search hides; those are left alone.
+    private func uninstallSelection(in rows: [PackageType]) {
+        let packages = rows.filter { list.selection.contains($0.id) && !store.isBusy($0) }
         guard !packages.isEmpty else { return }
         requestUninstall(packages)
     }

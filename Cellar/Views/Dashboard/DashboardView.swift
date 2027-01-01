@@ -28,12 +28,16 @@ struct DashboardView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            attentionBanners
+            VStack(spacing: Spacing.none) { attentionBanners }
         }
         .navigationTitle("Dashboard")
         .dataFreshness(packageStore.lastUpdated)
         .pageRefresh(isLoading: packageStore.isLoading || serviceStore.isLoading) { await refreshAll() }
     }
+
+    /// Any Homebrew-wide operation (Upgrade All, `brew update`, maintenance)
+    /// blocks Clean Up and Health Check.
+    private var isHomebrewBusy: Bool { activityStore.isActive(.homebrew) }
 
     /// `nil` until the first data arrives.
     private var summary: SystemSummary? {
@@ -50,9 +54,11 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var attentionBanners: some View {
-        if let message = packageStore.errorMessage ?? serviceStore.errorMessage, summary != nil {
-            LoadErrorBanner(message: message, lastUpdated: packageStore.lastUpdated) {
-                await refreshAll()
+        if summary != nil {
+            if let message = packageStore.errorMessage {
+                LoadErrorBanner(message: message, lastUpdated: packageStore.lastUpdated) { await refreshAll() }
+            } else if let message = serviceStore.errorMessage {
+                LoadErrorBanner(message: message, lastUpdated: serviceStore.lastUpdated) { await refreshAll() }
             }
         }
 
@@ -145,21 +151,28 @@ struct DashboardView: View {
             columns: [GridItem(.adaptive(minimum: 210), spacing: Spacing.sectionContent)],
             spacing: Spacing.sectionContent
         ) {
-            statCard(.formulae, value: "\(summary.totalFormulae)", color: PackageKind.formula.color)
-            statCard(.casks, value: "\(summary.totalCasks)", color: PackageKind.cask.color)
+            let hasPackages = packageStore.lastUpdated != nil
+            statCard(.formulae, value: hasPackages ? "\(summary.totalFormulae)" : nil, color: PackageKind.formula.color)
+            statCard(.casks, value: hasPackages ? "\(summary.totalCasks)" : nil, color: PackageKind.cask.color)
             statCard(
                 .services,
-                value: "\(summary.runningServices)/\(summary.totalServices)",
+                value: serviceStore.lastUpdated != nil ? "\(summary.runningServices)/\(summary.totalServices)" : nil,
                 color: summary.hasFailedServices ? .red : .green,
                 accessibilityValue: "\(summary.runningServices) of \(summary.totalServices) running"
             )
-            statCard(.outdated, value: "\(summary.updatesAvailable)", color: summary.hasOutdatedPackages ? .orange : .green)
+            statCard(
+                .outdated,
+                value: hasPackages ? "\(summary.updatesAvailable)" : nil,
+                color: summary.hasOutdatedPackages ? .orange : .green
+            )
         }
     }
 
+    /// - Parameter value: `nil` while its list hasn't loaded, so a missing
+    ///   list doesn't read as an empty one.
     private func statCard(
         _ item: SidebarItem,
-        value: String,
+        value: String?,
         color: Color,
         accessibilityValue: String? = nil
     ) -> some View {
@@ -168,10 +181,10 @@ struct DashboardView: View {
         } label: {
             StatCardView(
                 title: item.title,
-                value: value,
+                value: value ?? "—",
                 systemImage: item.icon,
                 color: color,
-                accessibilityValue: accessibilityValue
+                accessibilityValue: value == nil ? "Not loaded yet" : accessibilityValue
             )
         }
         .buttonStyle(CardButtonStyle())
@@ -212,7 +225,7 @@ struct DashboardView: View {
             subtitle: maintenanceStore.runningTask?.kind == .cleanup ? "Cleaning up\u{2026}" : "Free disk space",
             systemImage: "trash.circle.fill",
             color: .blue,
-            isDisabled: maintenanceStore.isRunning
+            isDisabled: isHomebrewBusy
         ) {
             maintenanceStore.isCleanupPreviewPresented = true
         }
@@ -222,7 +235,7 @@ struct DashboardView: View {
             subtitle: maintenanceStore.runningTask?.kind == .healthCheck ? "Checking\u{2026}" : "Run brew doctor",
             systemImage: "stethoscope.circle.fill",
             color: .green,
-            isDisabled: maintenanceStore.isRunning
+            isDisabled: isHomebrewBusy
         ) {
             Task { await maintenanceStore.runHealthCheck() }
         }
@@ -234,6 +247,9 @@ struct DashboardView: View {
         }
         if packageStore.isCheckingForUpdates {
             return "Checking for updates\u{2026}"
+        }
+        guard packageStore.lastUpdated != nil else {
+            return packageStore.isLoading ? "Loading packages\u{2026}" : "Packages aren’t loaded"
         }
         return summary.hasOutdatedPackages ? "\(summary.updatesAvailable) available" : "All up to date"
     }
@@ -332,7 +348,7 @@ struct DashboardView: View {
                     StatusBadge(text: "Official", color: .blue)
                 }
                 Spacer()
-                Text("\(tap.totalPackages) packages")
+                Text(String.count(tap.totalPackages, "package"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

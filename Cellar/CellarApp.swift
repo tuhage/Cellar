@@ -5,11 +5,18 @@ import UserNotifications
 
 @main
 struct CellarApp: App {
-    @State private var stores = AppStores()
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    @State private var stores: AppStores
     @State private var notificationDelegate = ActivityNotificationDelegate()
     @AppStorage(SettingsKey.showsMenuBarExtra) private var showsMenuBarExtra = true
 
-    private let notificationObserver = FinderSyncNotificationObserver()
+    private let finderRequestObserver = FinderRequestObserver()
+
+    init() {
+        let stores = AppStores()
+        _stores = State(initialValue: stores)
+        appDelegate.activityStore = stores.activity
+    }
 
     var body: some Scene {
         WindowGroup(id: SceneID.main) {
@@ -18,11 +25,14 @@ struct CellarApp: App {
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     handleSpotlightActivity(activity)
                 }
-                .task { notificationObserver.register(serviceStore: stores.services) }
+                .task { finderRequestObserver.register(serviceStore: stores.services) }
                 .task { UNUserNotificationCenter.current().delegate = notificationDelegate }
-                .onChange(of: stores.packages.lastUpdated) { updateWidget() }
-                .onChange(of: stores.services.lastUpdated) { updateWidget() }
+                // A link or Spotlight result opens in this window, not in another one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        // On the scene, so the widget stays current while no window is open.
+        .onChange(of: stores.packages.lastUpdated) { updateWidget() }
+        .onChange(of: stores.services.lastUpdated) { updateWidget() }
         .defaultSize(width: 1320, height: 820)
         .commands { AppCommands(updateStore: stores.updates) }
 
@@ -73,55 +83,38 @@ struct CellarApp: App {
     }
 }
 
-// MARK: - Finder Sync Notification Observer
+// MARK: - Finder Requests
 
-/// Registers distributed notification observers for Finder Sync service commands.
-/// Uses a class to ensure observers are registered exactly once.
+/// Runs the service actions chosen in Finder's context menu; see
+/// `FinderServiceRequest`. A class, so it is registered exactly once.
 @MainActor
-private final class FinderSyncNotificationObserver {
+private final class FinderRequestObserver {
     private var isRegistered = false
 
     func register(serviceStore: ServiceStore) {
         guard !isRegistered else { return }
         isRegistered = true
 
-        let center = DistributedNotificationCenter.default()
-
-        center.addObserver(
-            forName: .init("com.tuhage.Cellar.stopService"),
+        DistributedNotificationCenter.default().addObserver(
+            forName: FinderServiceRequest.notificationName,
             object: nil,
             queue: .main
-        ) { notification in
-            Self.handleServiceNotification(notification, serviceStore: serviceStore) { service in
-                await serviceStore.stop(service)
-            }
+        ) { _ in
+            Task { await Self.runPendingRequest(with: serviceStore) }
         }
-
-        center.addObserver(
-            forName: .init("com.tuhage.Cellar.startService"),
-            object: nil,
-            queue: .main
-        ) { notification in
-            Self.handleServiceNotification(notification, serviceStore: serviceStore) { service in
-                await serviceStore.start(service)
-            }
-        }
+        // Finder opens Cellar for a request when it isn't running.
+        Task { await Self.runPendingRequest(with: serviceStore) }
     }
 
-    nonisolated private static func handleServiceNotification(
-        _ notification: Notification,
-        serviceStore: ServiceStore,
-        action: @escaping @Sendable (BrewServiceItem) async -> Void
-    ) {
-        guard let serviceName = notification.userInfo?["serviceName"] as? String else { return }
-        Task { @MainActor in
-            if serviceStore.services.isEmpty {
-                await serviceStore.load(forceRefresh: true)
-            }
-            guard let service = serviceStore.services.first(where: { $0.name == serviceName }) else {
-                return
-            }
-            await action(service)
+    private static func runPendingRequest(with serviceStore: ServiceStore) async {
+        guard let request = FinderServiceRequest.takePending() else { return }
+        if serviceStore.services.isEmpty {
+            await serviceStore.load(forceRefresh: true)
+        }
+        guard let service = serviceStore.services.first(where: { $0.name == request.serviceName }) else { return }
+        switch request.action {
+        case .start: await serviceStore.start(service)
+        case .stop: await serviceStore.stop(service)
         }
     }
 }

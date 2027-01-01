@@ -196,10 +196,12 @@ struct OutdatedView: View {
 
     // MARK: - Failed Batch
 
-    /// The latest Upgrade All, if it failed and can be retried.
+    /// The latest Upgrade All, if packages failed in it that are still
+    /// outdated, so a retry has something to do.
     private var failedBatch: BrewOperation? {
         guard let operation = store.upgradeAllOperation, activityStore.canRetry(operation.id) else { return nil }
-        return operation
+        let failed = Set(operation.failedSteps.map(\.id))
+        return store.outdatedPackages.contains { failed.contains($0.upgradeStep.id) && $0.canUpgrade } ? operation : nil
     }
 
     private func failedBatchBanner(_ operation: BrewOperation) -> some View {
