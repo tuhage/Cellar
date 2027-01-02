@@ -44,7 +44,7 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/tuhage/Cellar/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>2jxS1wDfWPyaxPwlwB5sRb6GKPxx8+ogBgSM4SVMKgc=</string>
+	<string>yjiIxrbxdm/gaoZFcqPl49+wVCHiuxKAcL/M+tDttsw=</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
 	<key>SUVerifyUpdateBeforeExtraction</key>
